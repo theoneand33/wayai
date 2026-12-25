@@ -146,6 +146,7 @@ Options:
 | `--print-url` | | Print the viewer address with the token for these options, and exit |
 | `--renderer auto\|gpu\|software` | `auto` | GLES on a GPU, or Pixman on the CPU |
 | `--render-node PATH` | | Pick a GPU, e.g. `/dev/dri/renderD128` |
+| `--control` | | Give one screen to the program that started wayai, over stdin and stdout: raw frames, windows, device-level input. No MCP; the viewer has a token of its own. See `crates/wayai-control` |
 | `--no-xwayland` | | Wayland apps only |
 | `--no-a11y` | | Do not run the private accessibility bus |
 | `--no-drive` | | Do not let a person drive apps from the viewer |
@@ -192,6 +193,7 @@ crates/
   wayai-compositor/  smithay compositor: rendering, input injection, app stack, Xwayland
   wayai-mcp/         MCP server (streamable HTTP)
   wayai-viewer/      browser viewer, annotation endpoints and recording player
+  wayai-control/     one screen for the program that started wayai, over stdin and stdout
   wayai-access/      who may use the HTTP listener: the token and the same-origin rule
   wayai-record/      session recording on disk
   wayai/             the binary

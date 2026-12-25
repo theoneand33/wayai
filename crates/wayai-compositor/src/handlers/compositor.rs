@@ -29,6 +29,7 @@ impl CompositorHandler for State {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        self.note_screen_change();
         let damage = frame_damage::pending(surface);
         on_commit_buffer_handler::<Self>(surface);
         self.popups.commit(surface);

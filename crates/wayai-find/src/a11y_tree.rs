@@ -276,6 +276,7 @@ fn failed(err: impl std::fmt::Display) -> FindError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wayai_core::WindowId;
 
     #[test]
     fn boxes_are_clipped_to_the_screen() {
@@ -296,6 +297,7 @@ mod tests {
     #[test]
     fn an_element_counts_from_its_own_window() {
         let window = |title: &str, x, active| WindowInfo {
+            id: WindowId::new(1),
             app: None,
             pid: None,
             app_id: None,
@@ -304,6 +306,7 @@ mod tests {
             y: 2 * x,
             width: 10,
             height: 10,
+            shown: true,
             active,
         };
         let windows = [window("Editor", 0, false), window("Save As", 30, true)];

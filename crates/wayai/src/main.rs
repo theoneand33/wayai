@@ -1,3 +1,5 @@
+mod control;
+
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
@@ -53,6 +55,12 @@ struct Args {
     /// --no-auth) and exit. Open it in a browser to watch the session.
     #[arg(long, conflicts_with_all = ["replay", "record"])]
     print_url: bool,
+
+    /// Give one screen to the program that started wayai, which uses it over wayai's stdin
+    /// and stdout. Serves the viewer but no MCP, with a token of its own, and ends when stdin
+    /// does. Everything private goes to `XDG_RUNTIME_DIR`, so that should be a new folder.
+    #[arg(long, conflicts_with_all = ["replay", "record", "no_auth", "token_file", "print_url"])]
+    control: bool,
 
     /// Do not start Xwayland; only native Wayland apps can run.
     #[arg(long)]
@@ -148,6 +156,28 @@ async fn main() -> Result<ExitCode> {
     // Kept alive until wayai exits; apps launched in it publish their accessibility trees
     // there.
     let a11y = start_a11y(args.no_a11y);
+    if args.control {
+        let app_env = a11y.as_ref().map(A11yBus::app_env).unwrap_or_default();
+        let options = control::Options {
+            resolution: args.resolution,
+            listen: args.listen,
+            drive_enabled: !args.no_drive,
+            recordings: recorder.root().to_path_buf(),
+            ocr_lang: args.ocr_lang,
+            accessibility: a11y,
+            compositor: CompositorConfig {
+                resolution: args.resolution,
+                socket_name: None,
+                xwayland: !args.no_xwayland,
+                renderer,
+                app_env,
+            },
+        };
+        let shutdown = CancellationToken::new();
+        tokio::spawn(cancel_on_signal(shutdown.clone()));
+        control::run(options, shutdown).await?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let session = Session {
         renderer,
         goldens,

@@ -12,7 +12,9 @@ mod element;
 mod error;
 pub mod matching;
 pub mod ocr;
+mod session_bus;
 
 pub use a11y_bus::A11yBus;
 pub use element::{Element, Found, MatchKind, Source};
 pub use error::FindError;
+pub use session_bus::SessionBus;

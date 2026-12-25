@@ -22,6 +22,7 @@ x11rb.workspace = true
 [dev-dependencies]
 serde_json.workspace = true
 wayai-access.workspace = true
+wayai-control.workspace = true
 wayai-core.workspace = true
 wayai-sessions.workspace = true
 wayai-compositor.workspace = true
@@ -36,7 +37,7 @@ tokio-tungstenite.workspace = true
 base64.workspace = true
 png.workspace = true
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
 tokio-util.workspace = true
 
 [lints]

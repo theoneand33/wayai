@@ -2111,6 +2111,7 @@ dependencies = [
  "tracing-subscriber",
  "wayai-access",
  "wayai-compositor",
+ "wayai-control",
  "wayai-core",
  "wayai-find",
  "wayai-mcp",
@@ -2576,12 +2577,14 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "clap",
+ "serde_json",
  "tokio",
  "tokio-util",
  "tracing",
  "tracing-subscriber",
  "wayai-access",
  "wayai-compositor",
+ "wayai-control",
  "wayai-core",
  "wayai-find",
  "wayai-mcp",
@@ -2609,6 +2612,17 @@ dependencies = [
  "tracing",
  "wayai-core",
  "x11rb",
+]
+
+[[package]]
+name = "wayai-control"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "wayai-core",
 ]
 
 [[package]]

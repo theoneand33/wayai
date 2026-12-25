@@ -30,6 +30,8 @@ const STEP_GAP: Duration = Duration::from_millis(10);
 const MAX_NOTCHES: u32 = 100;
 /// Pixels per wheel step, as libinput reports for a typical mouse wheel.
 const PIXELS_PER_STEP: f64 = 15.0;
+/// Wayland counts parts of a wheel step in this fraction.
+const PARTS_PER_STEP: i32 = 120;
 
 /// One thing the agent pointer does.
 enum Step {
@@ -111,7 +113,7 @@ fn apply(state: &mut State, step: &Step) {
     match *step {
         Step::Motion(location) => motion(state, location),
         Step::Button(button, button_state) => press(state, button, button_state),
-        Step::Scroll { dx, dy } => scroll(state, dx, dy),
+        Step::Scroll { dx, dy } => wheel(state, dx, dy),
     }
 }
 
@@ -177,7 +179,8 @@ pub fn button(state: &mut State, button: MouseButton, pressed: bool) {
 
 /// Scrolls by wheel steps where the pointer is.
 pub fn wheel(state: &mut State, dx: i32, dy: i32) {
-    scroll(state, dx, dy);
+    let parts = |steps: i32| steps.saturating_mul(PARTS_PER_STEP);
+    scroll(state, parts(dx), parts(dy));
 }
 
 /// Checks that `point` is on the output and converts it to compositor space.
@@ -224,13 +227,17 @@ fn press(state: &mut State, button: MouseButton, button_state: ButtonState) {
     pointer.frame(state);
 }
 
-fn scroll(state: &mut State, dx: i32, dy: i32) {
+/// Scrolls by 120ths of a wheel step where the pointer is.
+pub fn scroll(state: &mut State, dx: i32, dy: i32) {
     let mut frame = AxisFrame::new(state.event_time()).source(AxisSource::Wheel);
-    for (axis, steps) in [(Axis::Horizontal, dx), (Axis::Vertical, dy)] {
-        if steps != 0 {
+    for (axis, parts) in [(Axis::Horizontal, dx), (Axis::Vertical, dy)] {
+        if parts != 0 {
             frame = frame
-                .value(axis, f64::from(steps) * PIXELS_PER_STEP)
-                .v120(axis, steps.saturating_mul(120));
+                .value(
+                    axis,
+                    f64::from(parts) / f64::from(PARTS_PER_STEP) * PIXELS_PER_STEP,
+                )
+                .v120(axis, parts);
         }
     }
     let pointer = state.pointer.clone();

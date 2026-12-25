@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 wayai-access.workspace = true
+wayai-control.workspace = true
 wayai-core.workspace = true
 wayai-sessions.workspace = true
 wayai-compositor.workspace = true
@@ -18,8 +19,9 @@ base64.workspace = true
 wayai-viewer.workspace = true
 axum.workspace = true
 anyhow.workspace = true
+serde_json.workspace = true
 clap.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
 tokio-util.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

@@ -96,7 +96,10 @@ impl TextFinder {
             return Vec::new();
         };
         let windows = match request(sink, Command::ListWindows).await {
-            Ok(windows) => windows,
+            Ok(windows) => windows
+                .into_iter()
+                .filter(|window| window.shown)
+                .collect::<Vec<_>>(),
             Err(err) => {
                 notes.push(err.to_string());
                 return Vec::new();

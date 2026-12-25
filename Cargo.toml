@@ -17,6 +17,7 @@ wayai-record = { path = "crates/wayai-record" }
 wayai-find = { path = "crates/wayai-find" }
 wayai-viewer = { path = "crates/wayai-viewer" }
 wayai-access = { path = "crates/wayai-access" }
+wayai-control = { path = "crates/wayai-control" }
 
 anyhow = "1.0.104"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "ws"] }

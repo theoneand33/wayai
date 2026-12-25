@@ -1,6 +1,7 @@
 //! Injects the agent's input into the agent seat. Nothing here reads or moves the host's
 //! real devices.
 
+mod device;
 mod generated_keymap;
 mod key_lookup;
 mod key_position;
@@ -10,6 +11,7 @@ mod pointer;
 mod surface_at;
 mod touch;
 
+pub use device::apply as apply_device;
 pub use key_lookup::KeyLookup;
 pub use person::apply as apply_person;
 use smithay::input::keyboard::XkbConfig;

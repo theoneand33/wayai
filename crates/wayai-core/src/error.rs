@@ -75,6 +75,8 @@ pub enum KeyComboError {
 pub enum CommandError {
     #[error("the compositor has stopped; restart wayai")]
     CompositorStopped,
+    #[error("window {0} is gone")]
+    UnknownWindow(crate::WindowId),
     #[error("rendering failed: {0}")]
     Render(String),
     #[error(

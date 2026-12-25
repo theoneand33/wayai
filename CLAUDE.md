@@ -30,6 +30,7 @@ crates/
   wayai-viewer/      browser viewer: /view page + session switcher + JPEG frame stream, recording player
   wayai-record/      session recording: frames + timeline on disk, reading them back
   wayai-find/        finding UI by text: private AT-SPI bus + tree walker, tesseract OCR
+  wayai-control/     `--control`: JSON lines over stdin/stdout for a program with its own agent loop (Skyplane)
   wayai/             binary: CLI args, wires sessions + runtime + HTTP server together
 test-client/         SCTK Wayland client (shm and dmabuf variants) and an X11 twin that draw known
                      patterns and log received input

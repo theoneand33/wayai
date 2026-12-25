@@ -2,7 +2,8 @@ use wayai_core::{CompositorFactory, ManagedCompositor};
 
 use crate::{CompositorConfig, spawn};
 
-/// Spawns a fresh compositor from a template [`CompositorConfig`] for each session.
+/// Spawns a fresh compositor from a template [`CompositorConfig`] for each session. Without a
+/// `socket_name` each picks a free one; with one, only one session can run at a time.
 #[derive(Debug, Clone)]
 pub struct CompositorSpawner {
     config: CompositorConfig,
@@ -17,10 +18,7 @@ impl CompositorSpawner {
 
 impl CompositorFactory for CompositorSpawner {
     fn spawn(&self) -> Result<Box<dyn ManagedCompositor>, String> {
-        let mut config = self.config.clone();
-        // Each session picks its own free Wayland socket.
-        config.socket_name = None;
-        let running = spawn(config).map_err(|err| err.to_string())?;
+        let running = spawn(self.config.clone()).map_err(|err| err.to_string())?;
         Ok(Box::new(running))
     }
 }

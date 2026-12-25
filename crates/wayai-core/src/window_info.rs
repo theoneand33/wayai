@@ -1,8 +1,9 @@
-use crate::AppId;
+use crate::{AppId, WindowId};
 
-/// A window that is on screen, with its place in output pixels.
+/// A window, with its place in output pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowInfo {
+    pub id: WindowId,
     /// The launched app it belongs to, if known.
     pub app: Option<AppId>,
     /// The process that drew it, if known.
@@ -14,6 +15,8 @@ pub struct WindowInfo {
     pub y: i32,
     pub width: u32,
     pub height: u32,
+    /// Whether it is on screen. The others wait behind it.
+    pub shown: bool,
     /// Whether it gets the agent's keys.
     pub active: bool,
 }

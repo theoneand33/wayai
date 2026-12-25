@@ -110,7 +110,7 @@ fn missing(what: &str) -> FindError {
     FindError::BusStart(format!("{what} not found; install at-spi2-core"))
 }
 
-fn read_address(daemon: &mut Child) -> Result<String, FindError> {
+pub(crate) fn read_address(daemon: &mut Child) -> Result<String, FindError> {
     let stdout = daemon
         .stdout
         .take()
@@ -128,7 +128,7 @@ fn read_address(daemon: &mut Child) -> Result<String, FindError> {
     Ok(address)
 }
 
-fn stop(child: &mut Child) {
+pub(crate) fn stop(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
 }

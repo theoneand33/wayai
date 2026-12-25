@@ -324,5 +324,11 @@ pub fn switch_to(handle: &CompositorHandle, id: AppId) -> Result<AppInfo, Comman
 
 /// The windows on screen, the topmost last.
 pub fn list_windows(handle: &CompositorHandle) -> Vec<WindowInfo> {
+    let windows = all_windows(handle).into_iter();
+    windows.filter(|window| window.shown).collect()
+}
+
+/// The windows behind those too.
+pub fn all_windows(handle: &CompositorHandle) -> Vec<WindowInfo> {
     request_blocking(handle, Command::ListWindows).expect("list_windows succeeds")
 }

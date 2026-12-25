@@ -79,6 +79,7 @@ impl XdgShellHandler for State {
     }
 
     fn popup_destroyed(&mut self, surface: PopupSurface) {
+        self.note_screen_change();
         if self.popup_grabs.remove(surface.wl_surface()) {
             self.focus_keyboard();
         }

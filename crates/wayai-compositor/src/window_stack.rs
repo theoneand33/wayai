@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use smithay::backend::renderer::utils::with_renderer_surface_state;
 use smithay::desktop::Window;
 use smithay::reexports::wayland_server::Resource;
@@ -7,7 +9,7 @@ use smithay::wayland::compositor::with_states;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::xdg::XdgToplevelSurfaceData;
 use smithay::xwayland::X11Surface;
-use wayai_core::AppId;
+use wayai_core::{AppId, WindowId};
 
 use crate::client_state::ClientState;
 use crate::x11_app::X11App;
@@ -60,6 +62,42 @@ impl WindowStack {
         self.windows = rest;
         self.windows.append(&mut raised);
         found
+    }
+
+    /// Moves a window to the top, and above it the dialogs that belong to it. Returns
+    /// whether it is on the stack.
+    pub fn raise(&mut self, id: WindowId) -> bool {
+        let Some(window) = self
+            .windows
+            .iter()
+            .find(|window| id_of(window) == id)
+            .cloned()
+        else {
+            return false;
+        };
+        let raised: Vec<bool> = self
+            .windows
+            .iter()
+            .map(|other| *other == window || self.belongs_to(other, &window))
+            .collect();
+        let mut raised = raised.into_iter();
+        // Stable, so the dialogs stay in their order. A dialog is always newer than its window.
+        self.windows.sort_by_cached_key(|_| raised.next());
+        true
+    }
+
+    /// Whether `dialog` lies over `window`, directly or over another dialog of it.
+    fn belongs_to(&self, dialog: &Window, window: &Window) -> bool {
+        let parents = std::iter::successors(self.dialog_parent(dialog), |w| self.dialog_parent(w));
+        // An app can claim that two dialogs belong to each other.
+        parents
+            .take(self.windows.len())
+            .any(|parent| parent == *window)
+    }
+
+    /// Every mapped window, the topmost last.
+    pub fn all(&self) -> &[Window] {
+        &self.windows
     }
 
     /// Forgets the window whose toplevel owns `surface`. Returns whether the stack (rather
@@ -165,6 +203,13 @@ pub fn mark_dialog(window: &Window) {
 
 pub fn is_dialog(window: &Window) -> bool {
     window.user_data().get::<Dialog>().is_some()
+}
+
+/// The window's id, given to it when it is first asked for.
+pub fn id_of(window: &Window) -> WindowId {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let next = || WindowId::new(NEXT.fetch_add(1, Ordering::Relaxed));
+    *window.user_data().get_or_insert(next)
 }
 
 /// Whether a dialog blocks the window it belongs to, as far as its app says so.

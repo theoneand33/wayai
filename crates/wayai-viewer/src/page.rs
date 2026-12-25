@@ -859,7 +859,8 @@ function setAutoFit(on) {
 }
 
 if (autoFitButton) {
-  try { autoFit = sessionStorage.getItem("wayai.autoFit") !== "off"; } catch {}
+  const asked = new URLSearchParams(location.search).get("autofit") === "0" ? "off" : null;
+  try { autoFit = (sessionStorage.getItem("wayai.autoFit") ?? asked) !== "off"; } catch {}
   autoFitButton.setAttribute("aria-pressed", String(autoFit));
   autoFitButton.addEventListener("click", () => { setAutoFit(!autoFit); autoFitButton.blur(); });
   fitButton.addEventListener("click", () => { fit(); fitButton.blur(); });

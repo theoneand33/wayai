@@ -25,7 +25,7 @@ use smithay::wayland::shm::ShmState;
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::xwayland_shell::XWaylandShellState;
 use smithay::xwayland::X11Wm;
-use wayai_core::{AppId, Command, CommandError, MouseButton, Resolution, WindowInfo};
+use wayai_core::{AppId, Command, CommandError, MouseButton, Resolution, WindowId, WindowInfo};
 
 use crate::CompositorError;
 use crate::apps::App;
@@ -127,6 +127,8 @@ pub struct State {
     /// The window on screen that was clicked last, since `shown` changed.
     clicked: Option<Window>,
     pub visible_since: Instant,
+    /// See `Command::ScreenChanges`.
+    screen_changes: u64,
     pub renderer: OutputRenderer,
     loop_signal: LoopSignal,
     started: Instant,
@@ -197,6 +199,7 @@ impl State {
             shown: None,
             clicked: None,
             visible_since: Instant::now(),
+            screen_changes: 0,
             renderer,
             loop_signal: wiring.signal,
             started: Instant::now(),
@@ -217,6 +220,9 @@ impl State {
             Command::PersonInput(event, reply) => {
                 let _ = reply.send(input::apply_person(self, event));
             }
+            Command::DeviceInput(event, reply) => {
+                let _ = reply.send(input::apply_device(self, event));
+            }
             Command::Launch(spec, reply) => {
                 let _ = reply.send(apps::commands::launch(self, spec));
             }
@@ -231,6 +237,12 @@ impl State {
             }
             Command::SwitchTo(id, reply) => {
                 let _ = reply.send(apps::commands::switch_to(self, id));
+            }
+            Command::ActivateWindow(id, reply) => {
+                let _ = reply.send(self.activate_window(id));
+            }
+            Command::ScreenChanges(reply) => {
+                let _ = reply.send(Ok(self.screen_changes));
             }
             Command::Kill(id, reply) => apps::commands::kill(self, id, reply),
             Command::Restart(id, reply) => apps::commands::restart(self, id, reply),
@@ -265,9 +277,22 @@ impl State {
         self.loop_signal.stop();
     }
 
+    pub fn note_screen_change(&mut self) {
+        self.screen_changes += 1;
+    }
+
+    fn activate_window(&mut self, id: WindowId) -> Result<(), CommandError> {
+        if !self.windows.raise(id) {
+            return Err(CommandError::UnknownWindow(id));
+        }
+        self.show_visible();
+        Ok(())
+    }
+
     /// Puts the windows on screen into the space, bottom to top, with X11 override-redirect
     /// windows (menus, tooltips) above them.
     fn place_windows(&mut self) {
+        self.note_screen_change();
         let mapped: Vec<Window> = self.space.elements().cloned().collect();
         for window in &mapped {
             self.space.unmap_elem(window);
@@ -351,6 +376,7 @@ impl State {
             let place = self.place_of(window);
             let (width, height) = window_stack::size_of(window).unwrap_or_default();
             WindowInfo {
+                id: window_stack::id_of(window),
                 app: window_stack::app_of(window),
                 pid: self.pid_of(window),
                 app_id: window_stack::app_id_of(window),
@@ -359,10 +385,11 @@ impl State {
                 y: place.y,
                 width,
                 height,
+                shown: shown.contains(window),
                 active: self.active_window() == Some(window),
             }
         };
-        shown.iter().map(info).collect()
+        self.windows.all().iter().map(info).collect()
     }
 
     fn pid_of(&self, window: &Window) -> Option<u32> {

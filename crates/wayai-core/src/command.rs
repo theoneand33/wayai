@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use crate::{
-    AppId, AppInfo, AppLogs, CommandError, FrameStats, InputAction, LaunchSpec, PersonInput,
-    RuntimeResolution, Screenshot, WindowInfo,
+    AppId, AppInfo, AppLogs, CommandError, DeviceInput, FrameStats, InputAction, LaunchSpec,
+    PersonInput, RuntimeResolution, Screenshot, WindowId, WindowInfo,
 };
 
 /// Where the compositor sends the result of a [`Command`].
@@ -21,14 +21,16 @@ pub enum Command {
     /// Inject one device event from the person driving in the viewer, on the same pointer
     /// and keyboard as the agent's input.
     PersonInput(PersonInput, Reply<()>),
+    /// Inject one device event from an agent that does its own timing.
+    DeviceInput(DeviceInput, Reply<()>),
     /// Start an app on top of the stack. Replies once the process is spawned, before it has
     /// necessarily drawn anything.
     Launch(LaunchSpec, Reply<AppInfo>),
     /// Running apps, oldest launch first. Exited apps are left out but stay reachable by id
     /// for `Logs` and `Restart` until they are among the oldest exits.
     ListApps(Reply<Vec<AppInfo>>),
-    /// The windows on screen, the topmost last: the visible window, and below a dialog the
-    /// windows it belongs to. X11 menus and tooltips are left out.
+    /// Every window, the topmost last. On screen are the visible window, and below a dialog
+    /// the windows it belongs to. X11 menus and tooltips are left out.
     ListWindows(Reply<Vec<WindowInfo>>),
     /// The last `lines` lines of an app's stdout and stderr (everything kept if `None`).
     Logs {
@@ -38,6 +40,8 @@ pub enum Command {
     },
     /// Bring a running app's windows to the top of the stack, making it visible.
     SwitchTo(AppId, Reply<AppInfo>),
+    /// Bring one window to the top of the stack, with the dialogs that belong to it.
+    ActivateWindow(WindowId, Reply<()>),
     /// Stop an app and its child processes. Replies once it has exited.
     Kill(AppId, Reply<AppInfo>),
     /// Stop an app if it is running, then start it again with the same id and spec.
@@ -52,6 +56,9 @@ pub enum Command {
     },
     /// How an app has been drawing: the given one, or the visible one if `None`.
     FrameStats(Option<AppId>, Reply<FrameStats>),
+    /// A number that grows whenever something may have changed on the screen. Unlike
+    /// `QuietFor` it also counts what closes, and windows of no launched app.
+    ScreenChanges(Reply<u64>),
     /// How long the screen has gone without a change: no frame from the visible app that
     /// damaged at least `min_pixels`, and no other app becoming visible.
     QuietFor {
