@@ -62,7 +62,7 @@ pub fn physical(state: &mut State, key: PhysicalKey, pressed: bool) -> Result<()
 }
 
 /// Types `text` key by key and answers `reply` once done. Text the US layout covers is typed
-/// on it; otherwise on generated keymaps holding exactly the needed characters. Every
+/// on it; otherwise on generated keymaps that also hold the characters it lacks. Every
 /// character is checked first, so either all of the text is typed or none of it is.
 pub fn type_text(state: &mut State, text: &str, reply: Reply<()>) {
     let keysyms: Vec<Keysym> = text.chars().map(keysym_for_char).collect();
@@ -77,9 +77,17 @@ pub fn type_text(state: &mut State, text: &str, reply: Reply<()>) {
         return;
     }
 
-    let positions: Option<Vec<KeyPosition>> = keysyms.iter().map(|&k| state.keys.find(k)).collect();
+    let positions: Option<Vec<KeyPosition>> = keysyms
+        .iter()
+        .map(|&k| state.keys.find_typable(k))
+        .collect();
     let Some(positions) = positions else {
-        let chunks = chunks(&keysyms, state.keys.spare_keycodes().len());
+        let chunks = if focus_is_x11(state) {
+            chunks(&keysyms, state.keys.spare_keycodes().len(), |_| true)
+        } else {
+            let is_missing = |keysym| state.keys.find_typable(keysym).is_none();
+            chunks(&keysyms, generated_keymap::CAPACITY, is_missing)
+        };
         if !focus_is_x11(state) || state.generated_keymap.is_none() {
             type_chunks(state, chunks, reply);
             return;
@@ -110,7 +118,7 @@ fn type_on_layout(state: &mut State, positions: &[KeyPosition]) {
 /// Part of a text typed on one generated keymap.
 struct Chunk {
     keysyms: Vec<Keysym>,
-    /// The chunk's keysyms in order of first use; the i-th goes on the i-th spare keycode.
+    /// Those that get a key of their own, in order of first use.
     distinct: Vec<Keysym>,
 }
 
@@ -147,29 +155,45 @@ fn type_chunks_later(state: &mut State, chunks: VecDeque<Chunk>, reply: Reply<()
 }
 
 fn type_chunk(state: &mut State, chunk: &Chunk) -> Result<(), CommandError> {
-    let spare = state.keys.spare_keycodes().to_vec();
     if focus_is_x11(state) {
+        let spare = state.keys.spare_keycodes().to_vec();
         map_on_x11(state, &chunk.distinct, &spare)?;
+        type_keysyms(state, chunk, |index| spare[index]);
     } else {
         use_generated(state, &chunk.distinct)?;
-    }
-    for keysym in &chunk.keysyms {
-        let index = chunk
-            .distinct
-            .iter()
-            .position(|d| d == keysym)
-            .expect("every keysym of the chunk is in `distinct`");
-        tap_with(state, &[], spare[index]);
+        type_keysyms(state, chunk, generated_keymap::keycode);
     }
     Ok(())
 }
 
-/// Splits `keysyms` into runs of at most `capacity` distinct keysyms.
-fn chunks(keysyms: &[Keysym], capacity: usize) -> VecDeque<Chunk> {
+/// Types a chunk whose `distinct` keysyms are on the keys that `own_key` tells by index, and
+/// the others where the layout has them.
+fn type_keysyms(state: &mut State, chunk: &Chunk, own_key: impl Fn(usize) -> Keycode) {
+    for keysym in &chunk.keysyms {
+        let position = match chunk.distinct.iter().position(|d| d == keysym) {
+            Some(index) => KeyPosition {
+                code: own_key(index),
+                shift: false,
+            },
+            None => state
+                .keys
+                .find_typable(*keysym)
+                .expect("what the layout lacks is in `distinct`"),
+        };
+        type_on_layout(state, &[position]);
+    }
+}
+
+/// Splits `keysyms` into runs with at most `capacity` distinct ones that need an own key.
+fn chunks(
+    keysyms: &[Keysym],
+    capacity: usize,
+    needs_key: impl Fn(Keysym) -> bool,
+) -> VecDeque<Chunk> {
     let mut chunks = VecDeque::new();
     let mut rest = keysyms;
     while !rest.is_empty() {
-        let (len, distinct) = next_chunk(rest, capacity.max(1));
+        let (len, distinct) = next_chunk(rest, capacity.max(1), &needs_key);
         let keysyms = rest[..len].to_vec();
         chunks.push_back(Chunk { keysyms, distinct });
         rest = &rest[len..];
@@ -177,12 +201,16 @@ fn chunks(keysyms: &[Keysym], capacity: usize) -> VecDeque<Chunk> {
     chunks
 }
 
-/// The longest prefix of `keysyms` with at most `capacity` distinct keysyms: its length and
-/// those keysyms in order of first use.
-fn next_chunk(keysyms: &[Keysym], capacity: usize) -> (usize, Vec<Keysym>) {
+/// The longest prefix of `keysyms` with at most `capacity` distinct keysyms that need an own
+/// key: its length and those keysyms in order of first use.
+fn next_chunk(
+    keysyms: &[Keysym],
+    capacity: usize,
+    needs_key: impl Fn(Keysym) -> bool,
+) -> (usize, Vec<Keysym>) {
     let mut distinct = Vec::new();
     for (index, keysym) in keysyms.iter().enumerate() {
-        if distinct.contains(keysym) {
+        if !needs_key(*keysym) || distinct.contains(keysym) {
             continue;
         }
         if distinct.len() == capacity {
@@ -206,12 +234,12 @@ fn use_layout(state: &mut State) -> Result<(), CommandError> {
     set_keymap(state, layout)
 }
 
-/// Switches the agent keyboard to a generated keymap with `distinct` on the spare keycodes.
+/// Switches the agent keyboard to a generated keymap that also has `distinct`.
 fn use_generated(state: &mut State, distinct: &[Keysym]) -> Result<(), CommandError> {
     if state.generated_keymap.as_deref() == Some(distinct) {
         return Ok(());
     }
-    let keymap = generated_keymap::keymap_text(distinct, state.keys.spare_keycodes());
+    let keymap = generated_keymap::keymap_text(distinct);
     set_keymap(state, keymap)?;
     state.generated_keymap = Some(distinct.to_vec());
     Ok(())
@@ -243,11 +271,6 @@ fn focus_is_x11(state: &State) -> bool {
 }
 
 fn set_keymap(state: &mut State, keymap: String) -> Result<(), CommandError> {
-    if state.keys.spare_keycodes().is_empty() {
-        return Err(CommandError::Keymap(
-            "the layout has no spare keycodes".to_owned(),
-        ));
-    }
     let keyboard = state.keyboard.clone();
     keyboard
         .set_keymap_from_string(state, keymap)
@@ -315,9 +338,15 @@ mod tests {
     #[test]
     fn chunks_stop_before_exceeding_capacity() {
         let [a, b, c] = ['a', 'b', 'c'].map(keysym_for_char);
-        let (len, distinct) = next_chunk(&[a, b, a, c, a], 2);
+        let (len, distinct) = next_chunk(&[a, b, a, c, a], 2, |_| true);
         assert_eq!((len, distinct), (3, vec![a, b]));
-        let (len, distinct) = next_chunk(&[c, a], 2);
+        let (len, distinct) = next_chunk(&[c, a], 2, |_| true);
         assert_eq!((len, distinct), (2, vec![c, a]));
+        let (len, distinct) = next_chunk(&[a, b, c, a], 1, |keysym| keysym == b);
+        assert_eq!(
+            (len, distinct),
+            (4, vec![b]),
+            "the layout's own take no room"
+        );
     }
 }

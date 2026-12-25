@@ -74,7 +74,7 @@ async fn poll(client: &Client, tool: &'static str, args: Value, ready: impl Fn(&
 }
 
 /// Every tool the server offers, sorted.
-const EXPECTED_TOOLS: [&str; 33] = [
+const EXPECTED_TOOLS: [&str; 34] = [
     "annotations",
     "assert_screen",
     "click",
@@ -89,6 +89,7 @@ const EXPECTED_TOOLS: [&str; 33] = [
     "list_apps",
     "list_goldens",
     "list_recordings",
+    "list_windows",
     "logs",
     "move",
     "pinch",

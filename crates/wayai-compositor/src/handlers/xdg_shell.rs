@@ -1,25 +1,28 @@
+use smithay::delegate_xdg_dialog;
 use smithay::delegate_xdg_shell;
-use smithay::desktop::{PopupKind, Window, find_popup_root_surface};
+use smithay::desktop::{PopupKind, Window, find_popup_root_surface, get_popup_toplevel_coords};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::utils::Serial;
+use smithay::wayland::shell::xdg::dialog::XdgDialogHandler;
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
 };
 
 use smithay::reexports::wayland_server::Resource;
-use smithay::wayland::seat::WaylandFocus;
 
 use crate::client_state::ClientState;
 use crate::geometry;
 use crate::state::State;
+use crate::window_stack;
 
 impl XdgShellHandler for State {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.xdg_shell_state
     }
 
-    /// Every toplevel fills the output, so screenshot coordinates equal input coordinates.
+    /// A toplevel fills the output, unless it turns out to be a dialog; see
+    /// [`State::configure_first`].
     /// The configure itself is sent on the surface's first commit.
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let app = surface
@@ -44,10 +47,8 @@ impl XdgShellHandler for State {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
-        surface.with_pending_state(|state| {
-            state.geometry = positioner.get_geometry();
-            state.positioner = positioner;
-        });
+        surface.with_pending_state(|state| state.positioner = positioner);
+        self.keep_on_screen(&surface);
         if let Err(err) = self.popups.track_popup(PopupKind::Xdg(surface)) {
             tracing::warn!(?err, "failed to track popup");
         }
@@ -59,19 +60,17 @@ impl XdgShellHandler for State {
         positioner: PositionerState,
         token: u32,
     ) {
-        surface.with_pending_state(|state| {
-            state.geometry = positioner.get_geometry();
-            state.positioner = positioner;
-        });
+        surface.with_pending_state(|state| state.positioner = positioner);
+        self.keep_on_screen(&surface);
         surface.send_repositioned(token);
     }
 
-    /// A menu asks for the keyboard. Only popups of the visible window may grab; others are
+    /// A menu asks for the keyboard. Only popups of windows on screen may grab; others are
     /// closed right away, as the protocol allows.
     fn grab(&mut self, surface: PopupSurface, _seat: WlSeat, _serial: Serial) {
         let root = find_popup_root_surface(&PopupKind::Xdg(surface.clone())).ok();
-        let visible = self.windows.visible().and_then(Window::wl_surface);
-        if root.is_none() || root.as_ref() != visible.as_deref() {
+        let shown = self.shown_surfaces();
+        if !root.is_some_and(|root| shown.contains(&root)) {
             surface.send_popup_done();
             return;
         }
@@ -96,4 +95,44 @@ impl XdgShellHandler for State {
     }
 }
 
+impl XdgDialogHandler for State {}
+
+impl State {
+    /// Before a toplevel's first configure, when its parent is known: a dialog may choose its
+    /// own size, so that the agent sees what it is about.
+    pub fn configure_first(&self, window: &Window) {
+        let Some(toplevel) = window.toplevel() else {
+            return;
+        };
+        let parent = toplevel.parent();
+        let Some(parent) = parent.and_then(|parent| self.windows.find(&parent)) else {
+            return;
+        };
+        window_stack::mark_dialog(window);
+        let screen = self.output_rect(window_stack::app_of(parent)).size;
+        toplevel.with_pending_state(|state| {
+            state.states.unset(xdg_toplevel::State::Fullscreen);
+            state.size = None;
+            state.bounds = Some(screen);
+        });
+    }
+
+    /// Places the popup as its positioner allows, moved or flipped to stay on the output.
+    fn keep_on_screen(&self, popup: &PopupSurface) {
+        let kind = PopupKind::Xdg(popup.clone());
+        let root = find_popup_root_surface(&kind).ok();
+        let window = root.and_then(|root| self.windows.find(&root));
+        let mut screen = self.output_rect(window.and_then(window_stack::app_of));
+        // The positioner counts from the popup's parent.
+        screen.loc -= window
+            .map(|window| self.place_of(window))
+            .unwrap_or_default();
+        screen.loc -= get_popup_toplevel_coords(&kind);
+        popup.with_pending_state(|state| {
+            state.geometry = state.positioner.get_unconstrained_geometry(screen);
+        });
+    }
+}
+
 delegate_xdg_shell!(State);
+delegate_xdg_dialog!(State);

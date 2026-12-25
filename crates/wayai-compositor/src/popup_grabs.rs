@@ -46,11 +46,11 @@ impl PopupGrabs {
         self.stack.iter().any(|popup| *popup.wl_surface() == root)
     }
 
-    /// Whether the grabbed popups belong to the window with surface `toplevel`.
-    pub fn belong_to(&self, toplevel: Option<&WlSurface>) -> bool {
+    /// Whether the grabbed popups belong to windows with a surface in `toplevels`.
+    pub fn belong_to(&self, toplevels: &[WlSurface]) -> bool {
         self.stack.iter().all(|popup| {
             let root = find_popup_root_surface(&PopupKind::Xdg(popup.clone())).ok();
-            root.as_ref() == toplevel
+            root.is_some_and(|root| toplevels.contains(&root))
         })
     }
 

@@ -101,12 +101,15 @@ async fn a_changed_screen_fails_with_where_it_changed() {
     );
 
     open_popup(&client).await;
-    let changed = call(
-        &client,
-        "assert_screen",
-        json!({"name": "pattern", "timeout_ms": 0}),
-    )
-    .await;
+    // The click is done before the app has drawn its popup.
+    let deadline = std::time::Instant::now() + support::TIMEOUT;
+    let changed = loop {
+        let compared = json!({"name": "pattern", "timeout_ms": 0});
+        let result = call(&client, "assert_screen", compared).await;
+        if result.is_error == Some(true) || std::time::Instant::now() > deadline {
+            break result;
+        }
+    };
 
     assert_eq!(changed.is_error, Some(true));
     let report = text_of(&changed);

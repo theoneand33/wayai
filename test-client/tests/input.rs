@@ -89,15 +89,18 @@ fn scroll_sends_wheel_steps() {
     )
     .unwrap();
 
-    let axis = client.wait_for(|e| matches!(e, ClientEvent::Axis { .. }));
-    assert!(matches!(
-        axis,
-        ClientEvent::Axis {
-            dy_v120: 240,
-            dx_v120: 0,
-            ..
-        }
-    ));
+    // One event for each, since X11 apps ignore the first after the pointer came to them.
+    for _ in 0..2 {
+        let axis = client.wait_for(|e| matches!(e, ClientEvent::Axis { .. }));
+        assert!(matches!(
+            axis,
+            ClientEvent::Axis {
+                dy_v120: 120,
+                dx_v120: 0,
+                ..
+            }
+        ));
+    }
 }
 
 #[test]
@@ -243,6 +246,25 @@ fn generated_characters_never_reuse_a_real_keys_code() {
         !backspace,
         "a typed character used Backspace's keycode: {events:#?}"
     );
+}
+
+#[test]
+fn characters_the_keyboard_lacks_are_on_keys_that_every_app_knows() {
+    // Regression: Chromium lost them on keycodes it knows no key for. The euro sign is on
+    // the layout, but on such a key.
+    const F13_TO_F24: std::ops::RangeInclusive<u32> = 183..=194;
+    let (compositor, client) = ready_client();
+
+    let text = "a\u{e9}\u{20ac}\u{65e5}b".to_owned();
+    support::input(compositor.handle(), InputAction::TypeText { text }).unwrap();
+
+    let events = client.events_until(
+        |e| matches!(e, ClientEvent::Key { utf8: Some(t), pressed: true, .. } if t == "b"),
+    );
+    let own_keys = events.iter().filter(
+        |e| matches!(e, ClientEvent::Key { raw_code, pressed: true, .. } if F13_TO_F24.contains(raw_code)),
+    );
+    assert_eq!(own_keys.count(), 3, "{events:#?}");
 }
 
 #[test]

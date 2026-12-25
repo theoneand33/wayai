@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use crate::{
     AppId, AppInfo, AppLogs, CommandError, FrameStats, InputAction, LaunchSpec, PersonInput,
-    RuntimeResolution, Screenshot,
+    RuntimeResolution, Screenshot, WindowInfo,
 };
 
 /// Where the compositor sends the result of a [`Command`].
@@ -27,6 +27,9 @@ pub enum Command {
     /// Running apps, oldest launch first. Exited apps are left out but stay reachable by id
     /// for `Logs` and `Restart` until they are among the oldest exits.
     ListApps(Reply<Vec<AppInfo>>),
+    /// The windows on screen, the topmost last: the visible window, and below a dialog the
+    /// windows it belongs to. X11 menus and tooltips are left out.
+    ListWindows(Reply<Vec<WindowInfo>>),
     /// The last `lines` lines of an app's stdout and stderr (everything kept if `None`).
     Logs {
         id: AppId,

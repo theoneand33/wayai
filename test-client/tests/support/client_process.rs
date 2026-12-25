@@ -17,7 +17,12 @@ pub struct ClientProcess {
 
 impl ClientProcess {
     pub fn launch(socket_name: &OsStr) -> Self {
+        Self::launch_with(socket_name, &[])
+    }
+
+    pub fn launch_with(socket_name: &OsStr, args: &[&str]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_test-client"))
+            .args(args)
             .env("WAYLAND_DISPLAY", socket_name)
             .stdout(Stdio::piped())
             .spawn()

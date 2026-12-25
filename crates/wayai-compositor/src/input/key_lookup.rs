@@ -5,14 +5,17 @@ use smithay::input::keyboard::{Keycode, Keysym, XkbConfig, xkb};
 use super::key_position::KeyPosition;
 use crate::error::KeymapError;
 
+/// F12. Up to here are the keys that every PC keyboard has.
+const LAST_COMMON_KEY: Keycode = Keycode::new(96);
+
 /// Maps keysyms to the key (and Shift level) that produces them on the agent keyboard.
 #[derive(Debug)]
 pub struct KeyLookup {
     keys: HashMap<Keysym, KeyPosition>,
     /// The layout as an xkb keymap, for restoring it after a generated keymap.
     keymap_text: String,
-    /// Keycodes the layout leaves without symbols. Generated keymaps put characters only
-    /// here: some toolkits act on the raw keycode too, so reusing a real key's code (say,
+    /// Keycodes the layout leaves without symbols. Characters for X11 apps go only here:
+    /// some toolkits act on the raw keycode too, so reusing a real key's code (say,
     /// Backspace's) for another character would trigger that key.
     spare_keycodes: Vec<Keycode>,
 }
@@ -42,6 +45,13 @@ impl KeyLookup {
 
     pub fn find(&self, keysym: Keysym) -> Option<KeyPosition> {
         self.keys.get(&keysym).copied()
+    }
+
+    /// Where the layout has a character, if on a key that every app knows. A layout also has
+    /// some on keys of rare keyboards, such as a euro key, which Chromium ignores.
+    pub fn find_typable(&self, keysym: Keysym) -> Option<KeyPosition> {
+        self.find(keysym)
+            .filter(|position| position.code <= LAST_COMMON_KEY)
     }
 
     pub fn keymap_text(&self) -> &str {

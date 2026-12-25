@@ -1,6 +1,7 @@
 //! The test clients' command line:
 //!
 //! - `--copy TEXT` puts TEXT on the clipboard; `--paste` reads it once.
+//! - `--dialog` opens a second window that belongs to the first, once that has drawn.
 //! - `--a11y` publishes a small accessibility tree on `AT_SPI_BUS_ADDRESS`.
 //! - `--animate N` redraws N more frames after the first, one per frame callback, moving a
 //!   square of `--damage-side S` pixels (default 40) and damaging only where it was and is.
@@ -13,6 +14,7 @@ pub struct Options {
     pub clipboard: ClipboardTask,
     pub animation: Option<Animation>,
     pub a11y: bool,
+    pub dialog: bool,
     /// X11 only: open a secondary window after the first draw ("utility" or "dialog").
     pub x11_secondary: Option<String>,
 }
@@ -32,6 +34,7 @@ pub fn from_args() -> Result<Options> {
         clipboard: ClipboardTask::None,
         animation: None,
         a11y: false,
+        dialog: false,
         x11_secondary: None,
     };
     let mut side = 40;
@@ -41,6 +44,7 @@ pub fn from_args() -> Result<Options> {
         match arg.as_str() {
             "--copy" => options.clipboard = ClipboardTask::Copy(value()?),
             "--paste" => options.clipboard = ClipboardTask::Paste,
+            "--dialog" => options.dialog = true,
             "--a11y" => options.a11y = true,
             "--animate" => {
                 let frames = value()?.parse().context("--animate takes a frame count")?;

@@ -34,8 +34,12 @@ pub fn run(config: &CompositorConfig, ready: &mpsc::Sender<Ready>) -> Result<(),
     };
     let mut data = match setup(config, &event_loop) {
         Ok((data, sender, socket_name)) => {
-            // The spawner only goes away if its thread died; nothing left to report to.
-            let _ = ready.send(Ok((sender, socket_name, event_loop.get_signal())));
+            // Only once the loop runs, because it forgets a stop from before that.
+            let (ready, signal) = (ready.clone(), event_loop.get_signal());
+            event_loop.handle().insert_idle(move |_| {
+                // The spawner only goes away if its thread died; nothing left to report to.
+                let _ = ready.send(Ok((sender, socket_name, signal)));
+            });
             data
         }
         Err(err) => return report(ready, err),

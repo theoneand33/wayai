@@ -19,7 +19,7 @@ use smithay_client_toolkit::reexports::client::protocol::{
 };
 use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
 use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_positioner::{
-    Anchor, Gravity,
+    Anchor, ConstraintAdjustment, Gravity,
 };
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::keyboard::{
@@ -75,6 +75,9 @@ pub struct TestClient {
     copied: Option<CopyPasteSource>,
     /// Opened on a right click, with a grab; at most one at a time.
     popup: Option<Popup>,
+    /// Whether `--dialog` still has to open its window.
+    wants_dialog: bool,
+    dialog: Option<Window>,
     /// Whether the popup has keyboard focus, so Escape closes it like in real toolkits.
     popup_focused: bool,
     exit: bool,
@@ -127,6 +130,8 @@ impl TestClient {
             shared_size: Arc::new(Mutex::new((FALLBACK_SIDE, FALLBACK_SIDE))),
             copied: None,
             popup: None,
+            wants_dialog: options.dialog,
+            dialog: None,
             popup_focused: false,
             exit: false,
         })
@@ -153,6 +158,8 @@ impl TestClient {
         positioner.set_anchor_rect(x as i32, y as i32, 1, 1);
         positioner.set_anchor(Anchor::TopLeft);
         positioner.set_gravity(Gravity::BottomRight);
+        positioner
+            .set_constraint_adjustment(ConstraintAdjustment::SlideX | ConstraintAdjustment::SlideY);
         let popup = Popup::new(
             self.window.xdg_surface(),
             &positioner,
@@ -209,6 +216,39 @@ impl TestClient {
             .context("read the clipboard")?;
         self.clipboard = ClipboardTask::None;
         emit(&ClientEvent::Pasted { text });
+        Ok(())
+    }
+
+    fn open_dialog(&mut self, qh: &QueueHandle<Self>) {
+        let surface = self.compositor.create_surface(qh);
+        let dialog = self
+            .xdg_shell
+            .create_window(surface, WindowDecorations::ServerDefault, qh);
+        dialog.set_title("wayai test-client dialog");
+        dialog.set_parent(Some(&self.window));
+        dialog.commit();
+        self.dialog = Some(dialog);
+    }
+
+    fn draw_dialog(&mut self, (width, height): (u32, u32)) -> Result<()> {
+        let Some(dialog) = &self.dialog else {
+            return Ok(());
+        };
+        let (w, h) = (i32::try_from(width)?, i32::try_from(height)?);
+        let (buffer, canvas) = self
+            .pool
+            .create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)
+            .context("create dialog buffer")?;
+        let [red, green, blue, alpha] = pattern::DIALOG;
+        for pixel in canvas.chunks_exact_mut(4) {
+            pixel.copy_from_slice(&[blue, green, red, alpha]);
+        }
+        dialog.wl_surface().damage_buffer(0, 0, w, h);
+        buffer
+            .attach_to(dialog.wl_surface())
+            .context("attach dialog buffer")?;
+        dialog.commit();
+        emit(&ClientEvent::DialogDrew { width, height });
         Ok(())
     }
 
@@ -374,10 +414,25 @@ impl WindowHandler for TestClient {
         &mut self,
         _: &Connection,
         qh: &QueueHandle<Self>,
-        _: &Window,
+        window: &Window,
         configure: WindowConfigure,
         _: u32,
     ) {
+        if self.dialog.as_ref() == Some(window) {
+            let (width, height) = pattern::DIALOG_SIZE;
+            let chosen = |given: Option<std::num::NonZeroU32>, own| {
+                given.map_or(own, std::num::NonZeroU32::get)
+            };
+            let size = (
+                chosen(configure.new_size.0, width),
+                chosen(configure.new_size.1, height),
+            );
+            if let Err(err) = self.draw_dialog(size) {
+                tracing::error!(?err, "failed to draw the dialog");
+                self.exit = true;
+            }
+            return;
+        }
         let width = configure
             .new_size
             .0
@@ -389,6 +444,9 @@ impl WindowHandler for TestClient {
         if let Err(err) = self.draw(qh, width, height) {
             tracing::error!(?err, "failed to draw");
             self.exit = true;
+        }
+        if std::mem::take(&mut self.wants_dialog) {
+            self.open_dialog(qh);
         }
     }
 }

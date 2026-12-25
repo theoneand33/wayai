@@ -48,7 +48,7 @@ impl CompositorHandler for State {
             root = parent;
         }
         telemetry::record_commit(self, surface, &root, damage);
-        let Some(window) = self.windows.find(&root) else {
+        let Some(window) = self.windows.find(&root).cloned() else {
             return;
         };
         window.on_commit();
@@ -56,7 +56,10 @@ impl CompositorHandler for State {
         if let Some(toplevel) = window.toplevel()
             && !toplevel.is_initial_configure_sent()
         {
+            self.configure_first(&window);
             toplevel.send_configure();
+        } else {
+            self.fit_dialog(&window);
         }
         let apps = &self.apps;
         let behind = |window: &Window| apps.is_background(window_stack::app_of(window));

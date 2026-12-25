@@ -10,6 +10,11 @@ pub const POPUP: [u8; 4] = [255, 0, 255, 255];
 /// Size of that popup; it opens down and to the right of the click.
 pub const POPUP_SIZE: (u32, u32) = (40, 30);
 
+/// Fill of the second window that `--dialog` opens.
+pub const DIALOG: [u8; 4] = [255, 255, 0, 255];
+/// Size of that window, if the compositor leaves it the choice.
+pub const DIALOG_SIZE: (u32, u32) = (120, 80);
+
 /// RGBA color of the pattern at `(x, y)` in a `width` x `height` window.
 #[must_use]
 pub fn color_at(x: usize, y: usize, width: usize, height: usize) -> [u8; 4] {

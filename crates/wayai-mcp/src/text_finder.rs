@@ -95,7 +95,14 @@ impl TextFinder {
             notes.push("no app is visible".to_owned());
             return Vec::new();
         };
-        match a11y_tree::elements(address, app.pid, screen).await {
+        let windows = match request(sink, Command::ListWindows).await {
+            Ok(windows) => windows,
+            Err(err) => {
+                notes.push(err.to_string());
+                return Vec::new();
+            }
+        };
+        match a11y_tree::elements(address, app.pid, screen, &windows).await {
             Ok(elements) if elements.is_empty() => notes.push(format!(
                 "app {} exposes no accessibility tree (toolkits such as Chromium and Java need \
                  it switched on), so OCR was used",

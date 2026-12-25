@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use wayai_core::{Region, Resolution, ScreenPoint};
+use wayai_core::{Region, Resolution, ScreenPoint, WindowInfo};
 use zbus::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
@@ -14,7 +14,7 @@ const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
 const COMPONENT: &str = "org.a11y.atspi.Component";
 /// `ATSPI_STATE_SHOWING`: the element is on screen (its ancestors are visible too).
 const SHOWING: u32 = 25;
-/// `ATSPI_COORD_TYPE_WINDOW`: relative to the element's window, which in wayai is the screen.
+/// `ATSPI_COORD_TYPE_WINDOW`: relative to the element's window.
 const WINDOW_COORDS: u32 = 1;
 /// Elements visited per app at most, so a huge tree cannot stall the agent.
 const MAX_NODES: usize = 5000;
@@ -28,10 +28,12 @@ struct Pending {
     path: OwnedObjectPath,
     depth: usize,
     in_popup: bool,
+    /// Where the window it is in starts on the screen.
+    origin: (i32, i32),
 }
 
 /// The showing, named elements of the apps in process group `process_group` (a wayai app's
-/// pid), within `screen`. Hidden subtrees (closed menus, other tabs) are skipped.
+/// pid), within `screen`, on which `windows` are shown. Hidden subtrees (closed menus, other tabs) are skipped.
 ///
 /// # Errors
 /// The bus cannot be reached, or the lookup takes longer than five seconds.
@@ -39,8 +41,9 @@ pub async fn elements(
     address: &str,
     process_group: u32,
     screen: Resolution,
+    windows: &[WindowInfo],
 ) -> Result<Vec<Element>, FindError> {
-    tokio::time::timeout(TIMEOUT, collect(address, process_group, screen))
+    tokio::time::timeout(TIMEOUT, collect(address, process_group, screen, windows))
         .await
         .map_err(|_| FindError::Accessibility("the app took too long to answer".to_owned()))?
 }
@@ -49,6 +52,7 @@ async fn collect(
     address: &str,
     process_group: u32,
     screen: Resolution,
+    windows: &[WindowInfo],
 ) -> Result<Vec<Element>, FindError> {
     let connection = zbus::connection::Builder::address(address)
         .map_err(failed)?
@@ -62,7 +66,7 @@ async fn collect(
         if group_of_bus(&connection, &bus).await != Some(process_group) {
             continue;
         }
-        walk(&connection, bus, path, screen, &mut elements).await;
+        walk(&connection, bus, path, screen, windows, &mut elements).await;
     }
     Ok(elements)
 }
@@ -73,6 +77,7 @@ async fn walk(
     bus: String,
     path: OwnedObjectPath,
     screen: Resolution,
+    windows: &[WindowInfo],
     elements: &mut Vec<Element>,
 ) {
     let mut stack = vec![Pending {
@@ -80,15 +85,20 @@ async fn walk(
         path,
         depth: 0,
         in_popup: false,
+        origin: (0, 0),
     }];
     let mut visited = 0;
-    while let Some(node) = stack.pop() {
+    while let Some(mut node) = stack.pop() {
         visited += 1;
         if visited > MAX_NODES || node.depth > MAX_DEPTH {
             break;
         }
         if node.depth > 0 && !is_showing(connection, &node).await {
             continue;
+        }
+        // An app's children are its windows.
+        if node.depth == 1 {
+            node.origin = origin(windows, name(connection, &node).await.as_deref());
         }
         let role: String = call(
             connection,
@@ -120,6 +130,7 @@ async fn walk(
             path,
             depth: node.depth + 1,
             in_popup,
+            origin: node.origin,
         }));
     }
 }
@@ -149,10 +160,25 @@ async fn element(
     Some(Element {
         text: name,
         role: Some(role.to_owned()),
-        region: clip(x, y, width, height, screen)?,
+        region: clip(
+            x.saturating_add(node.origin.0),
+            y.saturating_add(node.origin.1),
+            width,
+            height,
+            screen,
+        )?,
         in_popup,
         source: Source::Accessibility,
     })
+}
+
+/// Where the window with this title starts: the topmost of them, or if none has it, the one
+/// the agent types into.
+fn origin(windows: &[WindowInfo], title: Option<&str>) -> (i32, i32) {
+    let has_title = |window: &&WindowInfo| title.is_some() && window.title.as_deref() == title;
+    let titled = windows.iter().rev().find(has_title);
+    let window = titled.or_else(|| windows.iter().find(|window| window.active));
+    window.map_or((0, 0), |window| (window.x, window.y))
 }
 
 async fn is_showing(connection: &Connection, node: &Pending) -> bool {
@@ -265,6 +291,26 @@ mod tests {
             "an empty box is not visible"
         );
         assert_eq!(clip(200, 0, 10, 10, screen), None);
+    }
+
+    #[test]
+    fn an_element_counts_from_its_own_window() {
+        let window = |title: &str, x, active| WindowInfo {
+            app: None,
+            pid: None,
+            app_id: None,
+            title: Some(title.to_owned()),
+            x,
+            y: 2 * x,
+            width: 10,
+            height: 10,
+            active,
+        };
+        let windows = [window("Editor", 0, false), window("Save As", 30, true)];
+        assert_eq!(origin(&windows, Some("Editor")), (0, 0));
+        assert_eq!(origin(&windows, Some("Save As")), (30, 60));
+        assert_eq!(origin(&windows, Some("Untold")), (30, 60));
+        assert_eq!(origin(&[], None), (0, 0));
     }
 
     #[test]

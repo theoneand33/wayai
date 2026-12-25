@@ -26,6 +26,8 @@ const GLIDE_STEPS: u32 = 8;
 const DRAG_STEPS: u32 = 10;
 /// Pause after each motion event, long enough for a toolkit to handle it on its own.
 const STEP_GAP: Duration = Duration::from_millis(10);
+/// Wheel events of one scroll at most.
+const MAX_NOTCHES: u32 = 100;
 /// Pixels per wheel step, as libinput reports for a typical mouse wheel.
 const PIXELS_PER_STEP: f64 = 15.0;
 
@@ -67,7 +69,7 @@ fn plan(state: &State, action: &InputAction) -> Result<VecDeque<Step>, CommandEr
         }
         InputAction::Scroll { at, dx, dy } => {
             glide(state, &mut steps, location(state, at)?);
-            steps.push_back(Step::Scroll { dx, dy });
+            push_notches(&mut steps, dx, dy);
         }
         InputAction::Key { .. } | InputAction::TypeText { .. } | InputAction::Touch(_) => {
             unreachable!("keyboard and touch actions are not pointer actions")
@@ -76,10 +78,10 @@ fn plan(state: &State, action: &InputAction) -> Result<VecDeque<Step>, CommandEr
     Ok(steps)
 }
 
-/// Runs steps until a motion step, then continues after [`STEP_GAP`].
+/// Runs steps until a motion or wheel step, then continues after [`STEP_GAP`].
 fn run(state: &mut State, mut steps: VecDeque<Step>, reply: Reply<()>) {
     while let Some(step) = steps.pop_front() {
-        let paced = matches!(step, Step::Motion(_));
+        let paced = matches!(step, Step::Motion(_) | Step::Scroll { .. });
         apply(state, &step);
         if paced && !steps.is_empty() {
             run_later(state, steps, reply);
@@ -128,6 +130,24 @@ fn push_line(
     for step in 1..=count {
         let t = f64::from(step) / f64::from(count);
         steps.push_back(Step::Motion(from + (to - from).upscale(t)));
+    }
+}
+
+/// One wheel step at a time, as a real wheel turns. X11 apps take the first event after the
+/// pointer came to them only as the wheel's position, so a single large one did nothing.
+/// A very long way goes in [`MAX_NOTCHES`] larger steps.
+fn push_notches(steps: &mut VecDeque<Step>, dx: i32, dy: i32) {
+    let count = dx.unsigned_abs().max(dy.unsigned_abs()).min(MAX_NOTCHES);
+    let until = |total: i32, step: u32| i64::from(total) * i64::from(step) / i64::from(count);
+    let part = |total: i32, step: u32| {
+        i32::try_from(until(total, step + 1) - until(total, step))
+            .expect("a part of an i32 is no larger than it")
+    };
+    for step in 0..count {
+        steps.push_back(Step::Scroll {
+            dx: part(dx, step),
+            dy: part(dy, step),
+        });
     }
 }
 
@@ -191,6 +211,9 @@ fn press(state: &mut State, button: MouseButton, button_state: ButtonState) {
         return;
     }
     let pointer = state.pointer.clone();
+    if button_state == ButtonState::Pressed {
+        state.activate_at(pointer.current_location());
+    }
     let event = ButtonEvent {
         serial: SERIAL_COUNTER.next_serial(),
         time: state.event_time(),

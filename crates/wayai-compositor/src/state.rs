@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::time::{Duration, Instant};
 
@@ -9,7 +10,8 @@ use smithay::input::{Seat, SeatState};
 use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::calloop::channel::Sender;
 use smithay::reexports::calloop::{LoopHandle, LoopSignal};
-use smithay::reexports::wayland_server::DisplayHandle;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::reexports::wayland_server::{DisplayHandle, Resource};
 use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Transform};
 use smithay::wayland::compositor::CompositorState;
 use smithay::wayland::dmabuf::{DmabufFeedbackBuilder, DmabufGlobal, DmabufState};
@@ -18,11 +20,12 @@ use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::selection::primary_selection::PrimarySelectionState;
 use smithay::wayland::shell::xdg::XdgShellState;
+use smithay::wayland::shell::xdg::dialog::XdgDialogState;
 use smithay::wayland::shm::ShmState;
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::xwayland_shell::XWaylandShellState;
 use smithay::xwayland::X11Wm;
-use wayai_core::{AppId, Command, CommandError, MouseButton, Resolution};
+use wayai_core::{AppId, Command, CommandError, MouseButton, Resolution, WindowInfo};
 
 use crate::CompositorError;
 use crate::apps::App;
@@ -51,6 +54,11 @@ const REFRESH_MHZ: i32 = 60_000;
 pub struct State {
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
+    #[expect(
+        dead_code,
+        reason = "kept alive so the xdg_wm_dialog_v1 global stays registered"
+    )]
+    xdg_dialog_state: XdgDialogState,
     pub shm_state: ShmState,
     pub data_device_state: DataDeviceState,
     pub primary_selection_state: PrimarySelectionState,
@@ -116,6 +124,8 @@ pub struct State {
     /// The window shown last, and since when; a different window showing up is a change of
     /// the screen for `QuietFor`.
     shown: Option<Window>,
+    /// The window on screen that was clicked last, since `shown` changed.
+    clicked: Option<Window>,
     pub visible_since: Instant,
     pub renderer: OutputRenderer,
     loop_signal: LoopSignal,
@@ -148,6 +158,7 @@ impl State {
         Ok(Self {
             compositor_state: CompositorState::new::<Self>(display),
             xdg_shell_state: XdgShellState::new::<Self>(display),
+            xdg_dialog_state: XdgDialogState::new::<Self>(display),
             shm_state: ShmState::new::<Self>(display, []),
             data_device_state: DataDeviceState::new::<Self>(display),
             primary_selection_state: PrimarySelectionState::new::<Self>(display),
@@ -184,6 +195,7 @@ impl State {
             default_resolution: resolution,
             arriving: None,
             shown: None,
+            clicked: None,
             visible_since: Instant::now(),
             renderer,
             loop_signal: wiring.signal,
@@ -210,6 +222,9 @@ impl State {
             }
             Command::ListApps(reply) => {
                 let _ = reply.send(Ok(apps::commands::list(self)));
+            }
+            Command::ListWindows(reply) => {
+                let _ = reply.send(Ok(self.list_windows()));
             }
             Command::Logs { id, lines, reply } => {
                 let _ = reply.send(apps::commands::logs(self, id, lines));
@@ -250,27 +265,125 @@ impl State {
         self.loop_signal.stop();
     }
 
-    /// Makes the top of the window stack the only window in the space, with X11
-    /// override-redirect windows (menus, tooltips) above it, and gives it the agent's
-    /// keyboard focus.
-    pub fn show_visible(&mut self) {
+    /// Puts the windows on screen into the space, bottom to top, with X11 override-redirect
+    /// windows (menus, tooltips) above them.
+    fn place_windows(&mut self) {
         let mapped: Vec<Window> = self.space.elements().cloned().collect();
         for window in &mapped {
             self.space.unmap_elem(window);
         }
-        let visible = self.windows.visible().cloned();
-        if let Some(window) = &visible {
-            self.space.map_element(window.clone(), (0, 0), true);
-        }
-        if visible != self.shown {
-            self.shown.clone_from(&visible);
-            self.visible_since = Instant::now();
+        for window in self.windows.shown() {
+            let place = self.place_of(&window);
+            self.space.map_element(window, place, true);
         }
         for overlay in self.windows.overlays().to_vec() {
             let location = overlay.x11_surface().map(|x11| x11.geometry().loc);
             self.space
                 .map_element(overlay, location.unwrap_or_default(), false);
         }
+    }
+
+    /// Where a window's top-left corner is on the output: a dialog in the middle, any other
+    /// window at the corner.
+    pub fn place_of(&self, window: &Window) -> Point<i32, Logical> {
+        if !window_stack::is_dialog(window) {
+            return Point::default();
+        }
+        let screen = self.output_rect(window_stack::app_of(window)).size;
+        let size = window.geometry().size;
+        let middle = |screen: i32, own: i32| ((screen - own) / 2).max(0);
+        (middle(screen.w, size.w), middle(screen.h, size.h)).into()
+    }
+
+    /// After a dialog drew: keeps it in the middle, and no larger than the output.
+    pub fn fit_dialog(&mut self, window: &Window) {
+        if !window_stack::is_dialog(window) {
+            return;
+        }
+        let screen = self.output_rect(window_stack::app_of(window)).size;
+        let size = window.geometry().size;
+        if (size.w > screen.w || size.h > screen.h)
+            && let Some(toplevel) = window.toplevel()
+        {
+            let fitting = (size.w.min(screen.w), size.h.min(screen.h)).into();
+            toplevel.with_pending_state(|state| state.size = Some(fitting));
+            toplevel.send_pending_configure();
+        }
+        let place = self.space.element_location(window);
+        if place.is_some_and(|place| place != self.place_of(window)) {
+            self.place_windows();
+        }
+    }
+
+    /// The surfaces of the windows on screen.
+    pub fn shown_surfaces(&self) -> Vec<WlSurface> {
+        let shown = self.windows.shown();
+        shown
+            .iter()
+            .filter_map(|window| window.wl_surface().map(Cow::into_owned))
+            .collect()
+    }
+
+    /// The window that gets the agent's keys: the one clicked last of those on screen, or
+    /// else the topmost.
+    fn active_window(&self) -> Option<&Window> {
+        let clicked = self.clicked.as_ref().filter(|window| {
+            let is_shown = self.windows.shown().contains(window);
+            is_shown && !self.windows.visible().is_some_and(window_stack::is_modal)
+        });
+        clicked.or_else(|| self.windows.visible())
+    }
+
+    /// Notes a press at `location`, which gives the window there the keyboard.
+    pub fn activate_at(&mut self, location: Point<f64, Logical>) {
+        let under = self.space.element_under(location);
+        if let Some(window) = under.map(|(window, _)| window.clone())
+            && self.windows.shown().contains(&window)
+        {
+            self.clicked = Some(window);
+            self.focus_keyboard();
+        }
+    }
+
+    fn list_windows(&self) -> Vec<WindowInfo> {
+        let shown = self.windows.shown();
+        let info = |window: &Window| {
+            let place = self.place_of(window);
+            let (width, height) = window_stack::size_of(window).unwrap_or_default();
+            WindowInfo {
+                app: window_stack::app_of(window),
+                pid: self.pid_of(window),
+                app_id: window_stack::app_id_of(window),
+                title: window_stack::title_of(window),
+                x: place.x,
+                y: place.y,
+                width,
+                height,
+                active: self.active_window() == Some(window),
+            }
+        };
+        shown.iter().map(info).collect()
+    }
+
+    fn pid_of(&self, window: &Window) -> Option<u32> {
+        if let Some(x11) = window.x11_surface() {
+            return x11.pid();
+        }
+        let client = window.toplevel()?.wl_surface().client()?;
+        let credentials = client.get_credentials(&self.display_handle).ok()?;
+        u32::try_from(credentials.pid).ok()
+    }
+
+    /// Shows the top of the window stack, below a dialog also the windows it belongs to, and
+    /// gives the topmost the agent's keyboard focus.
+    pub fn show_visible(&mut self) {
+        let visible = self.windows.visible().cloned();
+        if visible != self.shown {
+            self.shown.clone_from(&visible);
+            self.visible_since = Instant::now();
+            self.clicked = None;
+        }
+        self.place_windows();
 
         let app = visible.as_ref().and_then(window_stack::app_of);
         if app.is_some() && app == self.arriving {
@@ -278,8 +391,7 @@ impl State {
         }
         self.sync_output_resolution();
 
-        let toplevel = visible.as_ref().and_then(Window::wl_surface);
-        if !self.popup_grabs.belong_to(toplevel.as_deref()) {
+        if !self.popup_grabs.belong_to(&self.shown_surfaces()) {
             close_popups(&mut self.popup_grabs);
         }
         if let (Some(xwm), Some(x11)) = (
@@ -294,13 +406,13 @@ impl State {
         self.focus_keyboard();
     }
 
-    /// Gives the agent keyboard to the innermost grabbed popup, else the visible window.
+    /// Gives the agent keyboard to the innermost grabbed popup, else the active window.
     pub fn focus_keyboard(&mut self) {
         let popup = self
             .popup_grabs
             .innermost()
             .map(|popup| KeyboardFocus::Wayland(popup.wl_surface().clone()));
-        let focus = popup.or_else(|| self.windows.visible().and_then(keyboard_focus));
+        let focus = popup.or_else(|| self.active_window().and_then(keyboard_focus));
         let keyboard = self.keyboard.clone();
         keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
     }
@@ -338,7 +450,8 @@ impl State {
     /// the output at the app's resolution, after that resolution changed.
     pub fn fit_app_windows(&self, app: AppId) {
         let area = self.output_rect(Some(app));
-        for window in self.windows.of_app(app) {
+        let filling = |window: &&Window| !window_stack::is_dialog(window);
+        for window in self.windows.of_app(app).filter(filling) {
             window_stack::fill(window, area);
         }
     }
@@ -367,16 +480,13 @@ impl State {
         u32::try_from(millis).expect("reduced modulo 2^32, so it fits in u32")
     }
 
-    /// Sends frame callbacks to the visible window only; background apps are throttled.
+    /// Sends frame callbacks to the windows on screen only; background apps are throttled.
     pub fn send_frames(&mut self) {
         self.space.refresh();
         self.popups.cleanup();
-        let Some(window) = self.windows.visible() else {
-            return;
-        };
         let output = self.output.clone();
         let now = self.started.elapsed();
-        for window in std::iter::once(window).chain(self.windows.overlays()) {
+        for window in self.windows.shown().iter().chain(self.windows.overlays()) {
             window.send_frame(&self.output, now, Some(Duration::ZERO), |_, _| {
                 Some(output.clone())
             });

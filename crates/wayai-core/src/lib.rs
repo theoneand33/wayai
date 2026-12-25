@@ -34,6 +34,7 @@ mod session_id;
 mod stored_batch;
 mod touch_gesture;
 pub mod visual_diff;
+mod window_info;
 
 pub use annotation::{Annotation, AnnotationBatch};
 pub use annotation_store::AnnotationStore;
@@ -67,3 +68,4 @@ pub use session_backend::{CompositorFactory, ManagedCompositor};
 pub use session_id::SessionId;
 pub use stored_batch::{AgentReply, BatchStatus, StoredBatch};
 pub use touch_gesture::TouchGesture;
+pub use window_info::WindowInfo;

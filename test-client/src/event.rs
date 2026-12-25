@@ -17,6 +17,11 @@ pub enum ClientEvent {
         width: u32,
         height: u32,
     },
+    /// The `--dialog` window in [`crate::pattern::DIALOG`] color was drawn at this size.
+    DialogDrew {
+        width: u32,
+        height: u32,
+    },
     /// A popup in [`crate::pattern::POPUP`] color was drawn at this size.
     PopupDrew {
         width: u32,

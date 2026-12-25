@@ -486,6 +486,21 @@ impl WayaiServer {
     }
 
     #[tool(
+        description = "The windows on screen with their places, the topmost last. A dialog lies \
+                       in the middle, over the window it belongs to."
+    )]
+    async fn list_windows(&self) -> ToolResult {
+        let shared = match self.active() {
+            Ok(shared) => shared,
+            Err(err) => return failure(err),
+        };
+        match request(shared.sink.as_ref(), Command::ListWindows).await {
+            Ok(windows) => json(&windows.iter().map(views::window_view).collect::<Vec<_>>()),
+            Err(err) => failure(err),
+        }
+    }
+
+    #[tool(
         description = "The end of an app's stdout and stderr, and its exit status. Kept after \
                        the app exits, so crash output can still be read."
     )]

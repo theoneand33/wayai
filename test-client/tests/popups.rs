@@ -111,3 +111,25 @@ fn clicks_inside_the_popup_reach_it() {
     });
     assert!(popup_visible(&compositor));
 }
+
+#[test]
+fn a_popup_that_would_leave_the_screen_is_moved_onto_it() {
+    // Regression: menus at the bottom of GTK 4 and Qt windows opened below the screen.
+    let compositor = support::compositor(320, 200);
+    let client = ClientProcess::launch(compositor.socket_name());
+    client.wait_until_ready();
+
+    let at = ScreenPoint::new(310, 190);
+    let button = MouseButton::Right;
+    support::input(compositor.handle(), InputAction::Click { at, button }).unwrap();
+    client.wait_for(|e| matches!(e, ClientEvent::PopupDrew { .. }));
+
+    let (width, height) = pattern::POPUP_SIZE;
+    let shot = support::wait_for_screenshot(compositor.handle(), |shot| {
+        shot.pixel(320 - width, 200 - height) == Some(pattern::POPUP)
+    });
+    assert_eq!(
+        shot.pixel(320 - width - 1, 199),
+        Some(pattern::BOTTOM_RIGHT)
+    );
+}

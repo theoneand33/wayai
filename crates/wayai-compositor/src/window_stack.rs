@@ -116,6 +116,28 @@ impl WindowStack {
         self.windows.last()
     }
 
+    /// The windows on screen, the topmost last: the visible one, and below a dialog the
+    /// windows it belongs to, which it does not cover.
+    pub fn shown(&self) -> Vec<Window> {
+        let mut shown: Vec<Window> = self.visible().cloned().into_iter().collect();
+        while let Some(parent) = shown.last().and_then(|window| self.dialog_parent(window)) {
+            if shown.contains(&parent) {
+                break;
+            }
+            shown.push(parent);
+        }
+        shown.reverse();
+        shown
+    }
+
+    fn dialog_parent(&self, window: &Window) -> Option<Window> {
+        if !is_dialog(window) {
+            return None;
+        }
+        let parent = window.toplevel()?.parent()?;
+        self.windows.iter().find(|w| owns(w, &parent)).cloned()
+    }
+
     /// The app's managed windows, mapped or pending (not X11 menus and tooltips).
     pub fn of_app(&self, app: AppId) -> impl Iterator<Item = &Window> {
         self.windows
@@ -131,6 +153,41 @@ impl WindowStack {
             .rev()
             .find(|window| app_of(window) == Some(app))
     }
+}
+
+/// Marks a window that keeps its own size, centred over the window it belongs to, instead of
+/// filling the output. Set before its first configure.
+struct Dialog;
+
+pub fn mark_dialog(window: &Window) {
+    window.user_data().insert_if_missing(|| Dialog);
+}
+
+pub fn is_dialog(window: &Window) -> bool {
+    window.user_data().get::<Dialog>().is_some()
+}
+
+/// Whether a dialog blocks the window it belongs to, as far as its app says so.
+pub fn is_modal(window: &Window) -> bool {
+    window.toplevel().is_some_and(|toplevel| {
+        with_states(toplevel.wl_surface(), |states| {
+            let data = states.data_map.get::<XdgToplevelSurfaceData>();
+            data.and_then(|data| data.lock().ok().map(|data| data.modal))
+                .unwrap_or(false)
+        })
+    })
+}
+
+/// The desktop file id of a Wayland window, or the class of an X11 one.
+pub fn app_id_of(window: &Window) -> Option<String> {
+    if let Some(x11) = window.x11_surface() {
+        return Some(x11.class()).filter(|class| !class.is_empty());
+    }
+    let toplevel = window.toplevel()?;
+    with_states(toplevel.wl_surface(), |states| {
+        let data = states.data_map.get::<XdgToplevelSurfaceData>()?;
+        data.lock().ok()?.app_id.clone()
+    })
 }
 
 fn owns(window: &Window, surface: &WlSurface) -> bool {

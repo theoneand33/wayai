@@ -6,7 +6,9 @@ use wayai_core::{Region, ScreenPoint};
 use wayai_find::{Element, Found, MatchKind, Source};
 
 use serde::Serialize;
-use wayai_core::{AgentReply, Annotation, AppInfo, AppLogs, AppStatus, FrameStats, StoredBatch};
+use wayai_core::{
+    AgentReply, Annotation, AppInfo, AppLogs, AppStatus, FrameStats, StoredBatch, WindowInfo,
+};
 
 #[derive(Debug, Serialize)]
 pub struct AppView {
@@ -35,6 +37,34 @@ pub fn app_view(info: &AppInfo) -> AppView {
         visible: info.visible,
         title: info.title.clone(),
         window_size: info.size.map(|(w, h)| format!("{w}x{h}")),
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct WindowView {
+    pub app: Option<u32>,
+    pub pid: Option<u32>,
+    pub app_id: Option<String>,
+    pub title: Option<String>,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    /// Whether it gets the keys.
+    pub active: bool,
+}
+
+pub fn window_view(info: &WindowInfo) -> WindowView {
+    WindowView {
+        app: info.app.map(wayai_core::AppId::get),
+        pid: info.pid,
+        app_id: info.app_id.clone(),
+        title: info.title.clone(),
+        x: info.x,
+        y: info.y,
+        width: info.width,
+        height: info.height,
+        active: info.active,
     }
 }
 

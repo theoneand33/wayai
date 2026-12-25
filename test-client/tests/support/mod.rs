@@ -24,7 +24,7 @@ use wayai_access::{Access, Token};
 use wayai_compositor::{CompositorConfig, CompositorHandle, RendererChoice, RunningCompositor};
 use wayai_core::{
     AppId, AppInfo, AppLogs, Command, CommandError, InputAction, LaunchSpec, Resolution,
-    Screenshot, request_blocking,
+    Screenshot, WindowInfo, request_blocking,
 };
 
 /// What the MCP server shares, with goldens and recordings in a fresh temporary directory
@@ -320,4 +320,9 @@ pub fn app_events_until(
 
 pub fn switch_to(handle: &CompositorHandle, id: AppId) -> Result<AppInfo, CommandError> {
     request_blocking(handle, |reply| Command::SwitchTo(id, reply))
+}
+
+/// The windows on screen, the topmost last.
+pub fn list_windows(handle: &CompositorHandle) -> Vec<WindowInfo> {
+    request_blocking(handle, Command::ListWindows).expect("list_windows succeeds")
 }
