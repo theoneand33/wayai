@@ -1,0 +1,14 @@
+<!doctype html><meta charset=utf8><title>main</title><style>body{margin:8px;font:16px sans-serif}input,select,button{display:block;width:600px;height:36px;margin:8px 0}#scroll{height:160px;overflow:auto;border:1px solid}#src,#dst{display:inline-block;width:200px;height:60px;background:#8cf;margin:4px}#dst{background:#fc8}</style>
+<input id=e1><input id=e2><select id=combo><option>opt0<option>opt1<option>opt2<option>opt3</select><button id=dlg>dialog</button><input id=scale type=range value=0>
+<div id=src draggable=true>drag</div><div id=dst>drop</div><div id=scroll></div>
+<script>const $=i=>document.getElementById(i),ev=(k,o={})=>fetch('/ev',{method:'POST',body:JSON.stringify({k,...o})});
+$('scroll').innerHTML=Array.from({length:200},(_,i)=>'line '+i).join('<br>');
+if(location.hash=='#2'){document.title='second';document.body.innerHTML='<input id=e autofocus>';const e=$('e');e.focus();e.oninput=()=>ev('second',{v:e.value});e.onkeydown=k=>{if(k.key=='Enter'){ev('second_ok');setTimeout(()=>close(),100)}};ev('second_open')}else{
+for(const n of['e1','e2'])$(n).oninput=()=>ev(n,{v:$(n).value});$('combo').onchange=()=>ev('combo',{v:$('combo').selectedIndex});$('scale').oninput=()=>ev('scale',{v:+$('scale').value});
+$('dlg').onclick=()=>open(location.pathname+'#2','_blank','popup,width=400,height=200');$('scroll').onscroll=()=>ev('scroll',{v:$('scroll').scrollTop});
+$('src').ondragstart=e=>e.dataTransfer.setData('text/plain','x');$('dst').ondragover=e=>e.preventDefault();$('dst').ondrop=e=>{e.preventDefault();ev('dnd')};
+let n=0,t0=performance.now();(function f(){n++;requestAnimationFrame(f)})();
+const gl=document.createElement('canvas').getContext('webgl');const x=gl&&gl.getExtension('WEBGL_debug_renderer_info');const R=gl?gl.getParameter(x?x.UNMASKED_RENDERER_WEBGL:gl.RENDERER):'none';
+setInterval(()=>{const oy=800-innerHeight,ox=(1280-innerWidth)/2,g={};for(const i of['e1','e2','combo','dlg','scale','scroll','src','dst']){const r=$(i).getBoundingClientRect();g[i]=[r.x+ox,r.y+oy,r.width,r.height]}
+const f=n*1000/(performance.now()-t0);n=0;t0=performance.now();ev('geom',{g,win:[outerWidth,outerHeight],backend:R,fps:Math.round(f)})},700)}
+</script>

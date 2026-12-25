@@ -1,0 +1,4 @@
+#!/bin/bash
+# In the test container only: run the icon loader directly, since nested sandboxes are not allowed here.
+while [ $# -gt 0 ]; do case "$1" in /usr/libexec/glycin*) exec "$@";; esac; shift; done
+exit 1

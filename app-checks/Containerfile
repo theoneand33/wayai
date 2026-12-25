@@ -1,0 +1,6 @@
+FROM registry.fedoraproject.org/fedora:44
+RUN dnf -y -q --setopt=install_weak_deps=False install rust cargo rustup gcc gcc-c++ clang cmake git pkgconf-pkg-config \
+ libxkbcommon-devel pixman-devel wayland-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGLES-devel libdrm-devel systemd-devel libinput-devel libseat-devel dbus-devel \
+ gtk4-devel gtk3-devel mesa-dri-drivers xorg-x11-server-Xwayland chromium firefox foot sway grim wtype wlrctl wl-clipboard \
+ zenity gtk3-demo gtk4-demo gnome-text-editor featherpad kcalc xterm xmessage at-spi2-core dbus-daemon python3-gobject python3-pyatspi python3-pillow \
+ python3-pyqt6 qt6-qtwayland python3-cairo cairo-gobject gobject-introspection google-noto-sans-fonts google-noto-sans-cjk-fonts dejavu-sans-fonts procps-ng psmisc jq tesseract leptonica-devel tesseract-devel ffmpeg-free
